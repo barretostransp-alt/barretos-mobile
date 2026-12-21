@@ -1611,13 +1611,27 @@ function renderFila(){
       <div class="fila-card-main"><strong style="display:flex;align-items:center;gap:7px">${r.cliente||'—'} · CT-e ${r.cte||'—'} ${mdfTag}</strong>
         <span style="display:block">Canhoto enviado, aguardando análise · Cód. ${r.cod||'—'}</span>
       </div>
-      ${ehColaborador ? '' : '<button class="btn btn-primary btn-sm" onclick="event.stopPropagation();openSidePanel(\''+r._id+'\')"><i class="ti ti-eye"></i> Analisar</button>'}
+      ${ehColaborador ? '' : '<div style="display:flex;gap:6px;align-items:center"><button class="btn btn-primary btn-sm" onclick="event.stopPropagation();openSidePanel(\''+r._id+'\')"><i class="ti ti-eye"></i> Analisar</button>'+
+        '<button class="btn btn-danger btn-sm" title="Excluir só o canhoto (o CT-e continua)" onclick="event.stopPropagation();excluirCanhotoFila(\''+r._id+'\')"><i class="ti ti-trash"></i></button></div>'}
     </div>`;
   }).join('');
   var titulo = function(txt){ return '<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--txt-dim);margin:14px 0 8px 2px">'+txt+'</div>'; };
   el.innerHTML =
     (htmlSolicitacoes ? (aguardandoAnalise.length?titulo('Aguardando faturamento'):'') + htmlSolicitacoes : '') +
     (htmlAnalise ? titulo('Canhoto aguardando análise') + htmlAnalise : '');
+}
+
+// Tira só o canhoto enviado da fila — o registro do CT-e fica e volta pra
+// "aguardando canhoto". Os anexos não são apagados.
+async function excluirCanhotoFila(id){
+  var r = todosRegistrosFat.find(function(x){ return x._id === id; });
+  var cte = r && r.cte ? ' do CT-e ' + r.cte : '';
+  if(!confirm('Excluir o canhoto enviado' + cte + '?\n\nO registro do CT-e continua e volta para "aguardando canhoto". Os arquivos anexados não são apagados.')) return;
+  try{
+    var res = await apiFetch(API_BASE + '/faturamento/' + encodeURIComponent(id) + '/canhoto', { method: 'DELETE' });
+    if(!res.ok){ var j = await res.json().catch(function(){ return {}; }); alert('Erro ao excluir canhoto: ' + (j.error||'desconhecido')); return; }
+  }catch(e){ alert('Erro de conexão ao excluir canhoto.'); return; }
+  await loadAllData();
 }
 
 /* ── Controle de MDF — um MDF entra na lista assim que ganha um número
