@@ -378,6 +378,18 @@ body.tema-claro .setor-card{background:#FFFFFF!important;border-color:#E2E8F0!im
 </div>
 
 <!-- Modal: Vincular card manualmente -->
+<!-- Modal: Qual CT-e recebe o canhoto -->
+<div id="modal-cte" class="modal-overlay" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title"><i class="ti ti-file-check" style="color:var(--green);margin-right:6px"></i>Pra qual CT-e?</div>
+      <button class="modal-close" onclick="document.getElementById('modal-cte').classList.remove('open')">×</button>
+    </div>
+    <div style="font-size:12px;color:var(--txt-dim);margin-bottom:10px">O card <strong id="cte-card"></strong> tem mais de um CT-e aguardando canhoto — escolha em qual deles esse canhoto entra.</div>
+    <div id="cte-lista" style="display:flex;flex-direction:column;gap:8px"></div>
+  </div>
+</div>
+
 <div id="modal-vincular-card" class="modal-overlay" onclick="if(event.target===this)this.classList.remove('open')">
   <div class="modal">
     <div class="modal-header">
@@ -653,6 +665,8 @@ function mudarFiltro(f) {
 function whatsappEmUso_() {
   var mt = document.getElementById('modal-transferir');
   var ma = document.getElementById('modal-ambiguidade');
+  var mc = document.getElementById('modal-cte');
+  if (mc && mc.classList.contains('open')) return true;
   var mm = document.getElementById('modal-menu-acoes');
   if (mt && mt.classList.contains('open')) return true;
   if (ma && ma.classList.contains('open')) return true;
@@ -1158,7 +1172,7 @@ async function comCardResolvido(callback) {
   abrirModalAmbiguidade(callback, candidatos0);
 }
 
-async function rotear(acao, cardIdForcado) {
+async function rotear(acao, cardIdForcado, registroId) {
   if (!conversaAtual || !mensagensSelecionadas.size) return;
   if (cardIdForcado === undefined) {
     comCardResolvido(function(cid){ rotear(acao, cid); });
@@ -1167,17 +1181,45 @@ async function rotear(acao, cardIdForcado) {
   try {
     var r = await apiFetch(API_WA + '/conversas/' + conversaAtual.id + '/rotear', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ acao: acao, mensagemIds: Array.from(mensagensSelecionadas), cardId: cardIdForcado || null }),
+      body: JSON.stringify({ acao: acao, mensagemIds: Array.from(mensagensSelecionadas), cardId: cardIdForcado || null, registroId: registroId || null }),
     });
     if (!r.ok) {
       var j = await r.json().catch(function(){ return {}; });
       alert('Erro ao rotear: ' + (j.error || ''));
       return;
     }
+    var resp = await r.json().catch(function(){ return {}; });
+    if (resp && resp.precisaEscolherCte) {
+      abrirModalCte(resp, function(idEscolhido){ rotear(acao, cardIdForcado, idEscolhido); });
+      return;
+    }
     toggleModoSelecao();
     alert('Enviado com sucesso.');
     await selecionarConversa(conversaAtual.id);
   } catch (e) { alert('Erro de conexão ao rotear anexo(s).'); }
+}
+
+// Card com mais de um CT-e aguardando canhoto: mostra um resumo de cada um
+// (número, valor, normal ou complementar) pra escolher onde o canhoto entra.
+var callbackEscolhaCte_ = null;
+function abrirModalCte(resp, callback) {
+  callbackEscolhaCte_ = callback;
+  document.getElementById('cte-card').textContent = resp.card || '';
+  document.getElementById('cte-lista').innerHTML = resp.ctes.map(function(c){
+    var valor = (c.total_frete != null && c.total_frete !== '') ? Number(c.total_frete).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : '—';
+    var tipo = c.tipo === 'complementar'
+      ? '<span class="badge badge-gold">Complementar</span>'
+      : '<span class="badge badge-blue">Normal</span>';
+    return '<button class="btn btn-ghost btn-sm" style="justify-content:space-between;gap:10px" onclick="escolherCte(\'' + c.id + '\')">' +
+      '<span><strong>CT-e ' + e(c.cte || '—') + '</strong></span>' +
+      '<span style="display:flex;align-items:center;gap:8px"><span>' + e(valor) + '</span>' + tipo + '</span></button>';
+  }).join('');
+  document.getElementById('modal-cte').classList.add('open');
+}
+
+function escolherCte(registroId) {
+  document.getElementById('modal-cte').classList.remove('open');
+  if (callbackEscolhaCte_) callbackEscolhaCte_(registroId);
 }
 
 async function abrirModalAmbiguidade(callback, candidatosJaCarregados) {
